@@ -98,9 +98,8 @@ closed — open the issue first to align.
 - Rebrand. The "CRM Template for WhatsApp" name, favicon, and
   `wacrm.tech` URL belong to the upstream project; please swap them
   for your own before putting your deployment in front of users.
-- Keep the MIT [`LICENSE`](./LICENSE) file — that's how the template's
-  permissions travel with the code. Attribution in a `README` section
-  is appreciated but not required.
+- Include the notices in [THIRD_PARTY_NOTICES](./THIRD_PARTY_NOTICES) when
+  redistributing the upstream code.
 - You are free to re-license additions to your fork however you like.
 
 ## Dev-loop reference
@@ -119,6 +118,5 @@ in your fork:
 
 ## Licensing
 
-This template is MIT ([`LICENSE`](./LICENSE)). Anything you contribute
-upstream is assumed to be MIT too. Your fork's additions are yours to
-license however you like.
+The upstream code is MIT-licensed. See [THIRD_PARTY_NOTICES](./THIRD_PARTY_NOTICES)
+for the original copyright and permission notice.

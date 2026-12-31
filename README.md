@@ -18,6 +18,6 @@ A self-hosted workspace for managing WhatsApp enquiries, sales follow-ups, and c
 
 Run `npm run typecheck` and `npm test` to verify local changes. See the [REST API guide](docs/public-api.md) and [MCP guide](docs/mcp.md) for integrations.
 
-## License and credits
+## Credits
 
-Tejas Patil developed the custom dashboard, messaging integrations, and AI-assisted sales workflows. The project includes an MIT-licensed foundation by Arnas Donauskas and contributors. See [LICENSE](LICENSE) for the original copyright notice and license terms.
+Tejas Patil developed the custom dashboard, messaging integrations, and AI-assisted sales workflows. See [Third-party notices](THIRD_PARTY_NOTICES) for the copyright and license terms of the upstream code by Arnas Donauskas and contributors.
