@@ -10,6 +10,8 @@ import {
 } from "@/lib/inbox/conversations";
 import type { Conversation, Message, Contact, ConversationStatus } from "@/types";
 import { useRealtime } from "@/hooks/use-realtime";
+import { useAuth } from "@/hooks/use-auth";
+import type { CoachAction } from "@/lib/sales/coach";
 import { ConversationList } from "@/components/inbox/conversation-list";
 import { parseInboxFilter } from "@/lib/inbox/inbox-filters";
 import { MessageThread } from "@/components/inbox/message-thread";
@@ -47,6 +49,8 @@ export default function InboxPage() {
 
 function InboxPageInner() {
   const t = useTranslations("Inbox.page");
+  const { accountId } = useAuth();
+  const [coach, setCoach] = useState<{ accountId: string; actions: ReadonlyMap<string, string>; revision: number }>();
   const router = useRouter();
   const searchParams = useSearchParams();
   /**
@@ -72,6 +76,40 @@ function InboxPageInner() {
    * once on conversationId-change as usual.
    */
   const [resyncToken, setResyncToken] = useState(0);
+  useEffect(() => {
+    if (!accountId) return;
+    const controller = new AbortController();
+    let loading = false;
+    const refresh = async () => {
+      if (loading || document.visibilityState === "hidden") return;
+      loading = true;
+      try {
+        const response = await fetch("/api/sales/coach", { signal: controller.signal, cache: "no-store" });
+        if (controller.signal.aborted) return;
+        if (response.status === 204) {
+          setCoach(undefined);
+          return;
+        }
+        if (!response.ok) return;
+        const data: { accountId: string; actions: CoachAction[] } = await response.json();
+        if (!controller.signal.aborted && data.accountId === accountId) {
+          const actions = new Map(data.actions.map((action) => [action.conversation_id, action.due_at]));
+          setCoach((previous) => ({ accountId, actions, revision: (previous?.revision ?? 0) + 1 }));
+        }
+      } catch {
+        // Keep the current list available during a temporary failure.
+      } finally {
+        loading = false;
+      }
+    };
+    void refresh();
+    const timer = window.setInterval(() => void refresh(), 60_000);
+    return () => {
+      controller.abort();
+      window.clearInterval(timer);
+    };
+  }, [accountId, resyncToken]);
+  const currentCoach = coach?.accountId === accountId ? coach : undefined;
 
   /**
    * Whether the desktop contact sidebar (tags / deals / notes) is shown.
@@ -236,7 +274,15 @@ function InboxPageInner() {
         .eq("account_id", accountId)
         .maybeSingle();
 
-      setWhatsappConnected(data?.status === "connected");
+      if (data?.status === "connected") {
+        setWhatsappConnected(true);
+        return;
+      }
+
+      const watiConfigured = await fetch("/api/whatsapp/provider")
+        .then(async (response) => response.ok && (await response.json()).watiConfigured === true)
+        .catch(() => false);
+      setWhatsappConnected(watiConfigured);
     };
 
     checkConnection();
@@ -643,6 +689,7 @@ function InboxPageInner() {
           )}
         >
           <ConversationList
+            coachActions={currentCoach?.actions}
             activeConversationId={activeConversation?.id ?? null}
             onSelect={handleSelectConversation}
             conversations={conversations}
@@ -670,6 +717,7 @@ function InboxPageInner() {
           )}
         >
           <MessageThread
+            coachRefresh={currentCoach?.revision}
             conversation={activeConversation}
             contact={activeContact}
             messages={messages}
@@ -693,7 +741,8 @@ function InboxPageInner() {
             toggle — which is itself desktop-only — never affects it. */}
         {contactPanelOpen && panelFits && (
           <div className="hidden lg:block">
-            <ContactSidebar contact={activeContact} />
+            <ContactSidebar contact={activeContact} qualificationFacts={activeConversation?.sales_snapshot?.facts}
+              conversationId={activeConversation?.id} assignedAgentId={activeConversation?.assigned_agent_id ?? undefined} />
           </div>
         )}
       </div>

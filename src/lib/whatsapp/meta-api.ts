@@ -384,6 +384,7 @@ async function postToMessagesEndpoint(
   phoneNumberId: string,
   accessToken: string,
   body: Record<string, unknown>,
+  signal?: AbortSignal,
 ): Promise<Response> {
   const url = `${META_API_BASE}/${phoneNumberId}/messages`
   const response = await fetch(url, {
@@ -393,6 +394,7 @@ async function postToMessagesEndpoint(
       Authorization: `Bearer ${accessToken}`,
     },
     body: JSON.stringify(body),
+    ...(signal && { signal }),
   })
   if (!response.ok) {
     await throwMetaError(response, `Meta API error: ${response.status}`)
@@ -408,6 +410,7 @@ interface PostMessageArgs {
   type: string
   payload: unknown
   contextMessageId?: string
+  signal?: AbortSignal
 }
 
 /** Wrap `payload` in Meta's message envelope, send it, return the message id. */
@@ -420,7 +423,7 @@ async function postMessage(args: PostMessageArgs): Promise<MetaSendResult> {
     [type]: payload,
   }
   if (contextMessageId) body.context = { message_id: contextMessageId }
-  const response = await postToMessagesEndpoint(phoneNumberId, accessToken, body)
+  const response = await postToMessagesEndpoint(phoneNumberId, accessToken, body, args.signal)
   const data = await response.json()
   return { messageId: data.messages[0].id }
 }
@@ -466,6 +469,8 @@ export interface SendMediaMessageArgs {
   caption?: string
   /** Document-only. Shown in the recipient's chat as the file name. Ignored for image/video/audio. */
   filename?: string
+  /** Set for OGG/Opus audio that should appear as a native voice note. */
+  voice?: boolean
   contextMessageId?: string
 }
 
@@ -484,12 +489,13 @@ export interface SendMediaMessageArgs {
 export async function sendMediaMessage(
   args: SendMediaMessageArgs,
 ): Promise<MetaSendResult> {
-  const { phoneNumberId, accessToken, to, accountId, kind, link, caption, filename, contextMessageId } = args
+  const { phoneNumberId, accessToken, to, accountId, kind, link, caption, filename, voice, contextMessageId } = args
   if (!link) throw new Error('sendMediaMessage requires a link.')
 
   // Meta 400s on audio captions/filenames; only documents take a filename.
   const media: Record<string, unknown> = { link: await resolveMetaMediaLink(link, accountId) }
   if (caption && kind !== 'audio') media.caption = caption
+  if (kind === 'audio' && voice) media.voice = true
   if (kind === 'document' && filename) media.filename = filename
 
   return postMessage({
@@ -527,6 +533,7 @@ export interface SendTemplateMessageArgs {
   accountId: string
   templateName: string
   language?: string
+  signal?: AbortSignal
   /**
    * Legacy body-only params. Kept for backward compat with callers
    * that haven't migrated to the structured `template` + `messageParams`
@@ -614,6 +621,7 @@ export async function sendTemplateMessage(
     type: 'template',
     payload: templatePayload,
     contextMessageId,
+    signal: args.signal,
   })
 }
 
@@ -1166,6 +1174,7 @@ function validateInteractiveHeaderFooter(
 export interface GetMediaUrlArgs {
   mediaId: string
   accessToken: string
+  signal?: AbortSignal
 }
 
 /**
@@ -1181,9 +1190,10 @@ export interface GetMediaUrlArgs {
 export async function getMediaUrl(
   args: GetMediaUrlArgs
 ): Promise<{ url: string; mimeType: string; fileSize: number | null }> {
-  const { mediaId, accessToken } = args
+  const { mediaId, accessToken, signal } = args
   const response = await fetch(`${META_API_BASE}/${mediaId}`, {
     headers: { Authorization: `Bearer ${accessToken}` },
+    ...(signal && { signal }),
   })
   if (!response.ok) {
     await throwMetaError(response, `Media fetch failed: ${response.status}`)
@@ -1203,6 +1213,7 @@ export async function getMediaUrl(
 export interface DownloadMediaArgs {
   downloadUrl: string
   accessToken: string
+  signal?: AbortSignal
 }
 
 /**
@@ -1212,9 +1223,10 @@ export interface DownloadMediaArgs {
 export async function downloadMedia(
   args: DownloadMediaArgs
 ): Promise<{ buffer: Buffer; contentType: string }> {
-  const { downloadUrl, accessToken } = args
+  const { downloadUrl, accessToken, signal } = args
   const response = await fetch(downloadUrl, {
     headers: { Authorization: `Bearer ${accessToken}` },
+    ...(signal && { signal }),
   })
   if (!response.ok) {
     throw new Error(`Media download failed: ${response.status}`)

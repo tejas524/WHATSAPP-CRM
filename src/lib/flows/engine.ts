@@ -16,7 +16,7 @@
  *   - Pure decision logic (which button matched, where to advance to,
  *     when to fallback) — here.
  *   - DB shape (table reads/writes) — here.
- *   - Meta API calls — `meta-send.ts` (engineSendInteractive*).
+ *   - WhatsApp provider calls — `meta-send.ts` (engineSendInteractive*).
  *   - Policy resolution (reprompt vs handoff vs end) — `fallback.ts`.
  *   - Type definitions — `types.ts`.
  *
@@ -41,7 +41,9 @@ import {
 } from "./meta-send";
 import { decideFallback, resolveFallbackPolicy } from "./fallback";
 import { addContactTagAndDispatch } from "@/lib/contacts/tag-events";
-import { removeContactTag } from "@/lib/contacts/tag-write";
+import { addContactTagIfAbsent, removeContactTag } from "@/lib/contacts/tag-write";
+import type { InteractiveMessagePayload } from "@/lib/whatsapp/interactive";
+import { usesWati } from "@/lib/whatsapp/wati";
 import { checkRunTimeout, markRunTimedOut, type RunTimeoutCheck } from "./timeout";
 import {
   type CollectInputNodeConfig,
@@ -785,7 +787,14 @@ async function advanceFromNodeKey(
     if (node.node_type === "set_tag") {
       const cfg = node.config as unknown as SetTagNodeConfig;
       try {
-        if (cfg.mode === "add") {
+        if (cfg.mode === "add" && usesWati(run.account_id)) {
+          // Tag-triggered automations still send through Meta.
+          await addContactTagIfAbsent(db, {
+            accountId: run.account_id,
+            contactId: run.contact_id!,
+            tagId: cfg.tag_id,
+          });
+        } else if (cfg.mode === "add") {
           await addContactTagAndDispatch({
             db,
             accountId: run.account_id,
@@ -943,6 +952,7 @@ async function claimReplyTransition(
     .update({
       ...extra,
       current_node_key: nextNodeKey,
+      ...(usesWati(run.account_id) && { last_prompt_message_id: null }),
       transition_seq: nextSeq,
       reprompt_count: 0,
       last_advanced_at: new Date().toISOString(),
@@ -1088,18 +1098,31 @@ async function handleReplyForActiveRun(
 
   const currentNode = nodes.get(run.current_node_key!)!;
 
-  // Two ways a reply can advance:
-  //   1. Interactive button/list tap on a send_buttons/send_list node.
-  //   2. Text reply on a collect_input node — capture into vars.
-  //
-  // Everything else falls through to the fallback policy below.
+  // Menus accept a Meta tap or a numbered WATI text reply. Collect-input
+  // nodes store the customer's text instead of interpreting it as a choice.
+  const isMenu = currentNode.node_type === "send_buttons" || currentNode.node_type === "send_list";
   let matched: string | null = null;
-  if (
-    message.kind === "interactive_reply" &&
-    (currentNode.node_type === "send_buttons" ||
-      currentNode.node_type === "send_list")
-  ) {
+  if (message.kind === "interactive_reply" && isMenu) {
     matched = matchReplyId(currentNode, message.reply_id);
+  } else if (message.kind === "text" && isMenu && usesWati(run.account_id)) {
+    const choice = message.text.trim();
+    if (/^[1-9]\d?$/.test(choice) && run.last_prompt_message_id && run.conversation_id) {
+      // Resolve the number against the menu the recipient actually saw.
+      const { data, error } = await db.from("messages")
+        .select("interactive_payload")
+        .eq("id", run.last_prompt_message_id)
+        .eq("conversation_id", run.conversation_id)
+        .eq("content_type", "text")
+        .maybeSingle();
+      if (error) {
+        console.error("[flows] WATI prompt lookup failed:", error.message);
+        return { consumed: true, flow_run_id: run.id, outcome: "run_error" };
+      }
+      const payload = data?.interactive_payload as InteractiveMessagePayload | null;
+      const options = payload?.kind === "buttons" ? payload.buttons : payload?.sections.flatMap((section) => section.rows);
+      const replyId = options?.[Number(choice) - 1]?.id;
+      if (replyId) matched = matchReplyId(currentNode, replyId);
+    }
   } else if (
     message.kind === "text" &&
     currentNode.node_type === "collect_input"

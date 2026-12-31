@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { decrypt } from '@/lib/whatsapp/encryption'
 import type { AiConfig } from './types'
+import { GEMINI_BASE_URL, geminiAccountKey } from './gemini'
 
 interface AiConfigRow {
   provider: 'openai' | 'anthropic' | 'openai_compatible'
@@ -70,11 +71,12 @@ export async function loadAiConfig(
     }
   }
 
+  const geminiKey = geminiAccountKey(accountId)
   return {
-    provider: row.provider,
-    model: row.model,
-    baseUrl: row.base_url,
-    apiKey: decrypt(row.api_key),
+    provider: geminiKey ? 'openai_compatible' : row.provider,
+    model: geminiKey ? 'gemini-3.5-flash-lite' : row.model,
+    baseUrl: geminiKey ? `${GEMINI_BASE_URL}/openai/` : row.base_url,
+    apiKey: geminiKey ?? decrypt(row.api_key),
     systemPrompt: row.system_prompt,
     isActive: row.is_active,
     autoReplyEnabled: row.auto_reply_enabled,

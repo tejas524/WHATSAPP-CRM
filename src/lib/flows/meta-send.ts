@@ -17,10 +17,11 @@ import {
 } from '@/lib/whatsapp/engine-send'
 import { supabaseAdmin } from './admin-client'
 import { getT } from '@/lib/i18n/translate'
+import { sendWatiText, usesWati } from '@/lib/whatsapp/wati'
 
 const t = getT('LibErrors')
 
-// Flows-side Meta sender. Shared send plumbing lives in
+// Flows-side provider routing. Shared send plumbing lives in
 // src/lib/whatsapp/engine-send.ts.
 
 /**
@@ -53,7 +54,7 @@ interface EngineSendTargetArgs {
   contactId: string
 }
 
-/** Resolve recipient → load credentials → send with phone variants → persist. */
+/** Resolve recipient, send through the configured provider, and persist. */
 async function engineSendBase(
   args: EngineSendTargetArgs,
   send: (
@@ -64,21 +65,24 @@ async function engineSendBase(
     row: Record<string, unknown>
     lastMessageText: string
   },
+  watiText?: string,
 ): Promise<{ whatsapp_message_id: string }> {
   const db = supabaseAdmin()
 
   const recipient = await resolveEngineRecipient(db, args)
 
-  const creds = await loadAccountMetaCredentials(db, args.accountId)
-
-  const waMessageId = await sendWithPhoneVariants(
-    db,
-    recipient,
-    async (phone) => {
+  let waMessageId: string
+  if (usesWati(args.accountId)) {
+    if (watiText === undefined) throw new Error('WATI staging supports only text messages')
+    if (!recipient.sendTarget.isPhone) throw new Error('WATI needs a recipient phone number')
+    waMessageId = await sendWatiText(recipient.sendTarget.target, watiText)
+  } else {
+    const creds = await loadAccountMetaCredentials(db, args.accountId)
+    waMessageId = await sendWithPhoneVariants(db, recipient, async (phone) => {
       const r = await send(creds, phone)
       return r.messageId
-    },
-  )
+    })
+  }
 
   await persistBotMessage(db, {
     accountId: args.accountId,
@@ -97,10 +101,11 @@ interface SendTextEngineArgs {
   /** Original author of the flow — used for INSERT audit columns
    *  and for resolving the agent's identity in logs. Not consulted
    *  for tenancy. */
-  userId: string
+  userId?: string
   conversationId: string
   contactId: string
   text: string
+  interactivePayload?: InteractiveMessagePayload
   /** Marks the persisted message row `ai_generated = true` so the inbox
    *  badges it as an AI reply. Only the auto-reply bot sets this;
    *  deterministic Flow/automation sends leave it false. */
@@ -133,9 +138,11 @@ export async function engineSendText(
         message_id: waMessageId,
         status: 'sent',
         ai_generated: args.aiGenerated ?? false,
+        ...(args.interactivePayload && { interactive_payload: args.interactivePayload }),
       },
       lastMessageText: args.text,
     }),
+    args.text,
   )
 }
 
@@ -147,6 +154,10 @@ interface SendMediaEngineArgs {
   kind: MediaKind
   link: string
   caption?: string
+  voice?: boolean
+  aiGenerated?: boolean
+  replyToMessageId?: string
+  contextMessageId?: string
   /** Document-only; ignored by Meta for image/video. */
   filename?: string
 }
@@ -175,6 +186,8 @@ export async function engineSendMedia(
         link: args.link,
         caption: args.caption,
         filename: args.filename,
+        ...(args.voice && { voice: true }),
+        ...(args.contextMessageId && { contextMessageId: args.contextMessageId }),
       }),
     (waMessageId) => {
       // Media content types are allowed since migrations 001/010; the
@@ -186,6 +199,9 @@ export async function engineSendMedia(
           content_text: args.caption ?? null,
           message_id: waMessageId,
           status: 'sent',
+          ...(args.voice && { media_url: args.link, media_type: 'audio/ogg' }),
+          ...(args.aiGenerated && { ai_generated: true }),
+          ...(args.replyToMessageId && { reply_to_message_id: args.replyToMessageId }),
         },
         lastMessageText: preview,
       }
@@ -230,7 +246,7 @@ interface SendInteractiveListEngineArgs {
 export async function engineSendInteractiveButtons(
   args: SendInteractiveButtonsEngineArgs,
 ): Promise<{ whatsapp_message_id: string }> {
-  return sendInteractiveViaMeta({ ...args, kind: 'buttons' })
+  return sendInteractive({ ...args, kind: 'buttons' })
 }
 
 /**
@@ -240,16 +256,37 @@ export async function engineSendInteractiveButtons(
 export async function engineSendInteractiveList(
   args: SendInteractiveListEngineArgs,
 ): Promise<{ whatsapp_message_id: string }> {
-  return sendInteractiveViaMeta({ ...args, kind: 'list' })
+  return sendInteractive({ ...args, kind: 'list' })
 }
 
 type SendInput =
   | (SendInteractiveButtonsEngineArgs & { kind: 'buttons' })
   | (SendInteractiveListEngineArgs & { kind: 'list' })
 
-async function sendInteractiveViaMeta(
+async function sendInteractive(
   input: SendInput,
 ): Promise<{ whatsapp_message_id: string }> {
+  const common = { body: input.bodyText, header: input.headerText, footer: input.footerText }
+  const payload: InteractiveMessagePayload = input.kind === 'buttons'
+    ? { ...common, kind: 'buttons', buttons: input.buttons }
+    : { ...common, kind: 'list', button_label: input.buttonLabel, sections: input.sections }
+
+  if (usesWati(input.accountId)) {
+    // Number options continuously across all list sections.
+    let option = 0
+    const entry = (title: string) => `${++option}. ${title}`
+    const options = payload.kind === 'buttons'
+      ? payload.buttons.map(({ title }) => entry(title))
+      : payload.sections.flatMap((section) => [
+          section.title,
+          ...section.rows.map(({ title, description }) =>
+            entry(description ? `${title} — ${description}` : title)),
+        ])
+    const text = [input.headerText, input.bodyText, ...options, input.footerText, 'Reply with the option number.']
+      .filter(Boolean).join('\n')
+    return engineSendText({ ...input, text, interactivePayload: payload })
+  }
+
   return engineSendBase(
     input,
     ({ phoneNumberId, accessToken }, phone) => {
@@ -275,37 +312,15 @@ async function sendInteractiveViaMeta(
         footerText: input.footerText,
       })
     },
-    (waMessageId) => {
-      // interactive_reply_id stays unset (the webhook fills it on the
-      // customer's tap); the payload is stored so the inbox can re-render it.
-      const interactivePayload: InteractiveMessagePayload =
-        input.kind === 'buttons'
-          ? {
-              kind: 'buttons',
-              body: input.bodyText,
-              header: input.headerText,
-              footer: input.footerText,
-              buttons: input.buttons,
-            }
-          : {
-              kind: 'list',
-              body: input.bodyText,
-              header: input.headerText,
-              footer: input.footerText,
-              button_label: input.buttonLabel,
-              sections: input.sections,
-            }
-
-      return {
-        row: {
-          content_type: 'interactive',
-          content_text: input.bodyText,
-          interactive_payload: interactivePayload,
-          message_id: waMessageId,
-          status: 'sent',
-        },
-        lastMessageText: input.bodyText,
-      }
-    },
+    (waMessageId) => ({
+      row: {
+        content_type: 'interactive',
+        content_text: input.bodyText,
+        interactive_payload: payload,
+        message_id: waMessageId,
+        status: 'sent',
+      },
+      lastMessageText: input.bodyText,
+    }),
   )
 }

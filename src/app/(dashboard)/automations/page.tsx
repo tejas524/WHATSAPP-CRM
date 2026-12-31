@@ -43,6 +43,7 @@ import {
 import { AUTOMATION_TEMPLATES, type TemplateSlug } from "@/lib/automations/templates"
 import { triggerMeta, formatRelative, isKnownTrigger } from "@/lib/automations/trigger-meta"
 import { cn } from "@/lib/utils"
+import { SalesFollowUps } from "@/components/automations/sales-follow-ups"
 
 const TEMPLATE_ORDER: TemplateSlug[] = [
   "welcome_message",
@@ -161,9 +162,9 @@ export default function AutomationsPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3 sm:px-5">
         <div>
-          <h1 className="text-2xl font-bold text-foreground">{t("title")}</h1>
+          <h2 className="text-xl font-semibold tracking-tight text-foreground">{t("title")}</h2>
           <p className="mt-1 text-sm text-muted-foreground">
             {t("subtitle")}
           </p>
@@ -178,6 +179,8 @@ export default function AutomationsPage() {
           {t("create")}
         </GatedButton>
       </div>
+
+      <SalesFollowUps />
 
       {showTemplates && (
         <section>
@@ -215,7 +218,7 @@ export default function AutomationsPage() {
           </p>
         </div>
       ) : (
-        <ul className="space-y-3">
+        <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
           {automations.map((a) => (
             <AutomationCard
               key={a.id}
@@ -286,13 +289,13 @@ function AutomationCard({
     ? tTriggers(`${automation.trigger_type}.label`)
     : automation.trigger_type
   return (
-    <li className="rounded-xl border border-border bg-card transition-colors hover:border-border">
-      <div className="flex items-center gap-4 p-4">
+    <li className="transition-colors hover:bg-muted/35">
+      <div className="flex items-center gap-2.5 p-3 sm:gap-4 sm:px-4">
         <div
-          className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-lg bg-primary/10"
+          className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 sm:size-9"
           aria-hidden
         >
-          <Zap className="h-5 w-5 text-primary" />
+          <Zap className="size-4 text-primary" />
         </div>
 
         <button
@@ -333,7 +336,7 @@ function AutomationCard({
           </div>
         </button>
 
-        <div className="flex items-center gap-3">
+        <div className="flex shrink-0 items-center gap-1 sm:gap-3">
           <Switch
             checked={automation.is_active}
             onCheckedChange={(v) => onToggle(!!v)}

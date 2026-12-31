@@ -2,20 +2,30 @@ BEGIN;
 
 INSERT INTO auth.users (id, email) VALUES
   ('a0000000-0000-4000-8000-000000000001', 'owner-a@ci.test'),
-  ('b0000000-0000-4000-8000-000000000002', 'owner-b@ci.test');
+  ('b0000000-0000-4000-8000-000000000002', 'owner-b@ci.test'),
+  ('c0000000-0000-4000-8000-000000000003', 'owner-sales-only@ci.test');
 
 DO $$
 DECLARE
   v_a UUID;
   v_b UUID;
+  v_sales_only UUID;
 BEGIN
   SELECT account_id INTO v_a FROM profiles WHERE user_id = 'a0000000-0000-4000-8000-000000000001';
   SELECT account_id INTO v_b FROM profiles WHERE user_id = 'b0000000-0000-4000-8000-000000000002';
-  IF v_a IS NULL OR v_b IS NULL THEN
-    RAISE EXCEPTION 'signup trigger did not create the two accounts';
+  SELECT account_id INTO v_sales_only FROM profiles WHERE user_id = 'c0000000-0000-4000-8000-000000000003';
+  IF v_a IS NULL OR v_b IS NULL OR v_sales_only IS NULL THEN
+    RAISE EXCEPTION 'signup trigger did not create the test accounts';
   END IF;
   PERFORM set_config('ci.account_a', v_a::text, true);
   PERFORM set_config('ci.account_b', v_b::text, true);
+  PERFORM set_config('ci.account_sales_only', v_sales_only::text, true);
+
+  INSERT INTO sales_configs (account_id, settings)
+  VALUES (v_a, '{"fixture":"a"}'), (v_b, '{"fixture":"b"}'), (v_sales_only, '{"fixture":"sales only"}');
+
+  INSERT INTO account_invitations (account_id, token_hash, role, expires_at)
+  VALUES (v_b, 'ci-sales-config-invite', 'agent', now() + interval '1 day');
 
   INSERT INTO contacts (id, user_id, account_id, phone)
   VALUES ('c0000000-0000-4000-8000-00000000000a', 'a0000000-0000-4000-8000-000000000001', v_a, '15550000001'),
@@ -49,6 +59,17 @@ DECLARE
   v_count INTEGER;
   v_pipeline JSONB;
 BEGIN
+  IF (SELECT count(*) FROM sales_configs) <> 1
+     OR NOT EXISTS (SELECT 1 FROM sales_configs WHERE account_id = current_setting('ci.account_a')::uuid) THEN
+    RAISE EXCEPTION 'sales configuration was unavailable or visible across accounts';
+  END IF;
+
+  BEGIN
+    UPDATE sales_configs SET settings = '{}' WHERE account_id = current_setting('ci.account_a')::uuid;
+    RAISE EXCEPTION 'an authenticated account owner bypassed sales configuration validation';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+
   INSERT INTO messages (conversation_id, sender_type, sender_id, content_text)
   VALUES ('d0000000-0000-4000-8000-00000000000a', 'agent', 'a0000000-0000-4000-8000-000000000001', 'own reply');
 
@@ -131,6 +152,39 @@ BEGIN
   END;
 
   RAISE NOTICE 'tenant write checks passed';
+END;
+$$;
+
+SELECT set_config('request.jwt.claims', '{"sub":"c0000000-0000-4000-8000-000000000003","role":"authenticated"}', true);
+
+DO $$
+BEGIN
+  BEGIN
+    PERFORM public.redeem_invitation('ci-sales-config-invite');
+    RAISE EXCEPTION 'invite redemption discarded an existing sales configuration';
+  EXCEPTION WHEN unique_violation THEN
+    IF SQLERRM NOT LIKE 'Your account already contains data%' THEN
+      RAISE;
+    END IF;
+  END;
+  IF NOT EXISTS (SELECT 1 FROM sales_configs WHERE account_id = current_setting('ci.account_sales_only')::uuid) THEN
+    RAISE EXCEPTION 'sales configuration was lost after invite redemption was refused';
+  END IF;
+END;
+$$;
+
+RESET ROLE;
+SET LOCAL ROLE service_role;
+
+DO $$
+BEGIN
+  INSERT INTO sales_configs (account_id, settings)
+  VALUES (current_setting('ci.account_a')::uuid, '{"fixture":"updated"}')
+  ON CONFLICT (account_id) DO UPDATE SET settings = excluded.settings;
+  IF NOT EXISTS (SELECT 1 FROM sales_configs
+    WHERE account_id = current_setting('ci.account_a')::uuid AND settings ->> 'fixture' = 'updated') THEN
+    RAISE EXCEPTION 'service role could not upsert sales configuration';
+  END IF;
 END;
 $$;
 

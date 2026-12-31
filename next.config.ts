@@ -77,6 +77,10 @@ const nextConfig: NextConfig = {
   // Docker image can run without node_modules or the Next CLI.
   // Harmless outside Docker: `next start` keeps working as before.
   output: "standalone",
+  serverExternalPackages: ["@ffmpeg-installer/ffmpeg"],
+  outputFileTracingIncludes: {
+    "/api/whatsapp/webhook": ["./node_modules/@ffmpeg-installer/*/ffmpeg*"],
+  },
   experimental: {
     turbopackPluginRuntimeStrategy: "workerThreads",
     cpus: 4,

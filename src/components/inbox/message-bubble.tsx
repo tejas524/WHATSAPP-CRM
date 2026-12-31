@@ -228,6 +228,11 @@ function MessageContent({
           ) : (
             <MediaUnavailable label={t("audio")} t={t} />
           )}
+          {message.content_text && (
+            <p className="mt-1 whitespace-pre-wrap break-words text-sm">
+              <LinkifyText text={message.content_text} isAgent={isAgent} />
+            </p>
+          )}
         </div>
       );
 

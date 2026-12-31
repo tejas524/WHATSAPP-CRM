@@ -8,6 +8,8 @@ import {
   resumePendingExecution,
 } from '@/lib/automations/engine'
 import type { AutomationContext } from '@/lib/automations/engine'
+import { drainSalesFollowUps } from '@/lib/sales/follow-ups'
+import { drainSalesCallbackReminders } from '@/lib/sales/calls'
 
 /**
  * Drain due `automation_pending_executions` rows. Meant to be hit
@@ -51,10 +53,8 @@ export async function GET(request: Request) {
     .limit(50)
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
-  if (!due || due.length === 0) return NextResponse.json({ processed: 0, expired, requeued })
-
   let processed = 0
-  for (const row of due) {
+  for (const row of due ?? []) {
     if (!(await claimPendingExecution(row.id as string))) continue
 
     await resumePendingExecution({
@@ -75,5 +75,17 @@ export async function GET(request: Request) {
     processed++
   }
 
-  return NextResponse.json({ processed, expired, requeued })
+  const [sales, callbacks] = await Promise.all([
+    drainSalesFollowUps(admin).catch(() => {
+      console.error('[sales follow-up] cron could not drain the queue')
+      return null
+    }),
+    drainSalesCallbackReminders(admin).catch(() => {
+      console.error('[sales callbacks] cron could not send reminders')
+      return null
+    }),
+  ])
+  return NextResponse.json({ processed, expired, requeued, sales, callbacks }, {
+    status: !sales || sales.errors || callbacks === null ? 500 : 200,
+  })
 }

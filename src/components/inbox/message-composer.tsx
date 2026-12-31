@@ -142,11 +142,15 @@ export function MessageComposer({
   onClearReply,
 }: MessageComposerProps) {
   const t = useTranslations("Inbox.composer");
+  const tCoach = useTranslations("Inbox.coach");
   const tGate = useTranslations("GatedButton");
 
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   const [drafting, setDrafting] = useState(false);
+  const [objection, setObjection] = useState<string | null>(null);
+  const draftRequest = useRef<AbortController | null>(null);
+  useEffect(() => () => draftRequest.current?.abort(), []);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   // Enter-to-send only on devices with a mouse/keyboard (fine pointer).
@@ -243,6 +247,7 @@ export function MessageComposer({
     try {
       onSend(trimmed, replyTo?.id);
       setText("");
+      setObjection(null);
       if (textareaRef.current) {
         textareaRef.current.style.height = "auto";
       }
@@ -273,15 +278,20 @@ export function MessageComposer({
   // composer for the agent to edit + send. Read-only server-side —
   // nothing is sent until the agent hits Send.
   const handleDraft = useCallback(async () => {
-    if (drafting) return;
+    if (draftRequest.current) return;
+    const controller = new AbortController();
+    const initialText = textareaRef.current?.value;
+    draftRequest.current = controller;
     setDrafting(true);
     try {
       const res = await fetch("/api/ai/draft", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ conversation_id: conversationId }),
+        signal: controller.signal,
       });
       const data = await res.json().catch(() => ({}));
+      if (controller.signal.aborted) return;
       if (!res.ok) {
         if (data.code === "ai_not_configured") {
           toast.error(t("aiNotConfigured"));
@@ -295,7 +305,9 @@ export function MessageComposer({
         toast.error(t("draftEmpty"));
         return;
       }
+      if (textareaRef.current?.value !== initialText) return;
       setText(draftText);
+      setObjection(typeof data.objectionQuote === "string" ? data.objectionQuote : null);
       // Let the textarea grow to fit and drop the cursor at the end so
       // the agent can tweak immediately.
       requestAnimationFrame(() => {
@@ -307,11 +319,12 @@ export function MessageComposer({
         }
       });
     } catch {
-      toast.error(t("aiUnreachable"));
+      if (!controller.signal.aborted) toast.error(t("aiUnreachable"));
     } finally {
-      setDrafting(false);
+      draftRequest.current = null;
+      if (!controller.signal.aborted) setDrafting(false);
     }
-  }, [drafting, conversationId, adjustHeight, t]);
+  }, [conversationId, adjustHeight, t]);
 
   // ---- Interactive message + quick replies --------------------------
 
@@ -554,6 +567,9 @@ export function MessageComposer({
 
   return (
     <div className="border-t border-border bg-card p-3">
+      {objection && <p className="mb-2 break-words text-xs text-muted-foreground">
+        {tCoach("objection", { quote: objection })}
+      </p>}
       {replyTo && (
         <div className="mb-2">
           <ReplyQuote

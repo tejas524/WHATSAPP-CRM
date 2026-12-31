@@ -99,9 +99,12 @@ export async function POST(request: Request) {
     const isActive = body.is_active === true
     const autoReplyEnabled = body.auto_reply_enabled === true
 
-    let maxPer = Number(body.auto_reply_max_per_conversation)
-    if (!Number.isFinite(maxPer)) maxPer = 3
-    maxPer = Math.min(20, Math.max(1, Math.floor(maxPer)))
+    const rawMax = body.auto_reply_max_per_conversation ?? 3
+    const maxPer = typeof rawMax === 'number' || typeof rawMax === 'string' ? Number(rawMax) : NaN
+    // Both the stored limit and the atomic reply counter use PostgreSQL integer.
+    if (!Number.isInteger(maxPer) || maxPer < 1 || maxPer > 2_147_483_647) {
+      return bad(t('ai.maxAutoRepliesInvalid'))
+    }
 
     // Handoff routing target for auto-reply. A non-empty string must be a
     // member of this account (else the conversation would be assigned to a

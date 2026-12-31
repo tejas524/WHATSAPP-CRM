@@ -4,13 +4,16 @@ import { checkRateLimit, rateLimitResponse, RATE_LIMITS } from '@/lib/rate-limit
 import { loadAiConfig } from '@/lib/ai/config'
 import { buildConversationContext } from '@/lib/ai/context'
 import { retrieveKnowledge } from '@/lib/ai/knowledge'
-import { generateReply } from '@/lib/ai/generate'
+import { generateProviderText, generateReply } from '@/lib/ai/generate'
 import { buildSystemPrompt } from '@/lib/ai/defaults'
 import { latestUserMessage } from '@/lib/ai/query'
 import { logAiUsage } from '@/lib/ai/usage'
 import { supabaseAdmin } from '@/lib/ai/admin-client'
 import { AiError } from '@/lib/ai/types'
 import { getT } from '@/lib/i18n/translate'
+import { loadSalesConfig } from '@/lib/sales/config-store'
+import { loadCoachPlaybook, parseCoachDraft } from '@/lib/sales/coach'
+import { usesWati } from '@/lib/whatsapp/wati'
 
 const t = getT('Api')
 
@@ -50,8 +53,9 @@ export async function POST(request: Request) {
     // row means "not yours / not found" either way.
     const { data: conversation, error: convErr } = await supabase
       .from('conversations')
-      .select('id')
+      .select('id, contact_id, last_inbound_at, ai_memory_cleared_at')
       .eq('id', conversationId)
+      .eq('account_id', accountId)
       .maybeSingle()
     if (convErr) {
       console.error('[ai/draft] conversation lookup error:', convErr)
@@ -79,7 +83,7 @@ export async function POST(request: Request) {
       )
     }
 
-    const messages = await buildConversationContext(supabase, conversationId)
+    const messages = await buildConversationContext(supabase, conversationId, undefined, conversation.ai_memory_cleared_at)
     // Nothing to draft from — a brand-new thread with no customer text
     // would otherwise produce a nonsensical reply-to-nothing.
     if (messages.length === 0) {
@@ -94,20 +98,35 @@ export async function POST(request: Request) {
 
     // Ground the draft in the account's knowledge base (best-effort —
     // returns [] when there's no KB or retrieval fails).
-    const knowledge = await retrieveKnowledge(
-      supabase,
-      accountId,
-      config,
-      latestUserMessage(messages),
-    )
+    const latestCustomer = latestUserMessage(messages)
+    const [knowledge, sales] = await Promise.all([
+      retrieveKnowledge(supabase, accountId, config, latestCustomer),
+      usesWati(accountId) ? null : loadSalesConfig(supabase, accountId).catch(() => null),
+    ])
+    const coach = sales?.enabled.coach === true
+    const playbook = sales?.enabled.coach && conversation.contact_id
+      ? await loadCoachPlaybook(supabase, { accountId, conversationId, contactId: conversation.contact_id }, sales.playbooks)
+        .catch(() => null)
+      : null
 
     const systemPrompt = buildSystemPrompt({
       userPrompt: config.systemPrompt,
-      mode: 'draft',
+      mode: coach ? 'sales' : 'draft',
       knowledge,
     })
 
-    const { text, usage } = await generateReply({ config, systemPrompt, messages })
+    const { text, usage } = coach
+      ? await generateProviderText({
+        config, messages,
+        systemPrompt: [
+          systemPrompt,
+          'Return only JSON with keys "draft" and "objectionQuote". Write an editable customer-facing reply in draft. If the latest customer message states a genuine objection or hesitation, acknowledge it in the draft and copy its exact wording into objectionQuote (up to 500 characters). Otherwise return null for objectionQuote. Do not invent discounts, commitments, or completed actions.',
+          playbook ? `Stage guidance for this conversation. Use the relevant guidance when it helps answer the customer: ${JSON.stringify({
+            stage: playbook.stageName, questions: playbook.questions, nextAction: playbook.nextAction,
+          })}` : '',
+        ].join('\n\n'),
+      })
+      : await generateReply({ config, systemPrompt, messages })
 
     // Record spend on the account's BYO key. Best-effort + via the
     // service role (the log has no `authenticated` INSERT policy). This
@@ -129,7 +148,21 @@ export async function POST(request: Request) {
       console.error('[ai/draft] usage log skipped:', logErr)
     }
 
-    return NextResponse.json({ draft: text })
+    const { data: latest, error: latestError } = await supabase
+      .from('conversations')
+      .select('ai_memory_cleared_at, last_inbound_at')
+      .eq('id', conversationId)
+      .eq('account_id', accountId)
+      .maybeSingle()
+    if (latestError) throw latestError
+    if (!latest || latest.ai_memory_cleared_at !== conversation.ai_memory_cleared_at
+      || (coach && latest.last_inbound_at !== conversation.last_inbound_at)) {
+      return NextResponse.json({ error: t('ai.noMessages'), code: 'no_messages' }, { status: 409 })
+    }
+
+    return NextResponse.json(coach
+      ? parseCoachDraft(text, messages.some(({ role }) => role === 'user') ? latestCustomer : undefined)
+      : { draft: text })
   } catch (err) {
     if (err instanceof AiError) {
       return NextResponse.json(

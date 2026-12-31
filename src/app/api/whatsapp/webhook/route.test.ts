@@ -61,6 +61,12 @@ vi.mock('@supabase/supabase-js', () => ({
   createClient: () => ({
     from(table: string) {
       switch (table) {
+        case 'accounts':
+          return {
+            select: () => ({ eq: () => ({ single: async () => ({
+              data: { owner_user_id: 'user-1' }, error: null,
+            }) }) }),
+          }
         case 'whatsapp_config':
           return {
             select: (columns: string) => ({
@@ -284,6 +290,7 @@ vi.mock('@/lib/flows/engine', () => ({
 }))
 vi.mock('@/lib/ai/auto-reply', () => ({
   dispatchInboundToAiReply: h.dispatchInboundToAiReply,
+  fallbackFailedVoiceReplies: vi.fn(),
 }))
 vi.mock('@/lib/webhooks/deliver', () => ({
   dispatchWebhookEvent: h.dispatchWebhookEvent,
@@ -293,6 +300,7 @@ vi.mock('@/lib/whatsapp/message-status-sync', () => ({
 }))
 
 import { POST } from './route'
+import { processWatiEvent } from '@/lib/whatsapp/inbound-webhook'
 import { getMediaUrl, downloadMedia } from '@/lib/whatsapp/meta-api'
 import { findExistingContact } from '@/lib/contacts/dedupe'
 import { handleTemplateWebhookChange } from '@/lib/whatsapp/template-webhook'
@@ -429,6 +437,42 @@ beforeEach(() => {
 })
 
 describe('inbound webhook: idempotent insert (#367)', () => {
+  it.each([
+    { consumed: false, aiCalls: 1 },
+    { consumed: true, aiCalls: 0 },
+  ])('dispatches a WATI message once when flow consumed=$consumed', async ({ consumed, aiCalls }) => {
+    vi.stubEnv('WATI_ACCOUNT_ID', 'acc-1')
+    try {
+      h.dispatchInboundToFlows.mockResolvedValue({ consumed })
+      const event = {
+        eventType: 'message', owner: false, type: 'text',
+        waId: TEXT_MESSAGE.from, timestamp: TEXT_MESSAGE.timestamp,
+        whatsappMessageId: TEXT_MESSAGE.id, text: 'welcome',
+      }
+      const config = { accountId: 'acc-1', sender: '15551239999' }
+      await processWatiEvent(event, config)
+      h.state.messageUpsertResult = []
+      await processWatiEvent(event, config)
+
+      expect(h.dispatchInboundToFlows).toHaveBeenCalledExactlyOnceWith({
+        accountId: 'acc-1', userId: 'user-1', contactId: 'contact-1', conversationId: 'conv-1',
+        message: { kind: 'text', text: 'welcome', meta_message_id: TEXT_MESSAGE.id },
+        isFirstInboundMessage: true,
+      })
+      expect(h.dispatchWebhookEvent).toHaveBeenCalledTimes(1)
+      expect(h.runAutomationsForTrigger).not.toHaveBeenCalled()
+      expect(h.dispatchInboundToAiReply).toHaveBeenCalledTimes(aiCalls)
+      if (aiCalls) {
+        expect(h.dispatchInboundToAiReply).toHaveBeenCalledWith({
+          accountId: 'acc-1', conversationId: 'conv-1', contactId: 'contact-1',
+          configOwnerUserId: 'user-1', inboundMessageId: TEXT_MESSAGE.id,
+        })
+      }
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
   it('a genuine first delivery persists once and fans out downstream', async () => {
     await runWebhook()
 
@@ -458,6 +502,26 @@ describe('inbound webhook: idempotent insert (#367)', () => {
     expect(h.runAutomationsForTrigger).not.toHaveBeenCalled()
     expect(h.dispatchInboundToAiReply).not.toHaveBeenCalled()
     expect(h.dispatchWebhookEvent).not.toHaveBeenCalled()
+  })
+})
+
+describe('inbound webhook: AI voice notes', () => {
+  it('passes a saved Meta voice note to AI once', async () => {
+    const voice = {
+      ...TEXT_MESSAGE,
+      type: 'audio',
+      text: undefined,
+      audio: { id: 'media-voice', mime_type: 'audio/ogg; codecs=opus', voice: true },
+    }
+    await runWebhook(voice)
+    h.state.afterCallbacks = []
+    h.state.messageUpsertResult = []
+    await runWebhook(voice)
+
+    expect(h.dispatchInboundToAiReply).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      inboundMessageId: TEXT_MESSAGE.id,
+      voiceNote: { mediaId: 'media-voice', rowId: 'msg-1', accessToken: 'plain-token' },
+    }))
   })
 })
 

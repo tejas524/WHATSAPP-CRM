@@ -59,7 +59,7 @@ export function KpiTile({
   footer: ReactNode
 }) {
   return (
-    <Card size="sm" className="gap-2 px-4">
+    <Card size="sm" className="min-w-0 rounded-lg px-3 ring-border data-[size=sm]:gap-2">
       <div className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
         <span className="truncate">{title}</span>
         <Tooltip>
@@ -72,22 +72,22 @@ export function KpiTile({
           <TooltipContent>{info}</TooltipContent>
         </Tooltip>
       </div>
-      <p className="text-2xl leading-none font-semibold tracking-tight text-foreground tabular-nums">
+      <p className="flex flex-wrap items-baseline gap-x-1.5 gap-y-1 text-2xl leading-none font-semibold tracking-tight text-foreground tabular-nums">
         {value}
-        {unit ? <span className="ml-1 text-sm font-medium text-muted-foreground">{unit}</span> : null}
+        {unit ? <span className="text-xs font-medium text-muted-foreground">{unit}</span> : null}
       </p>
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <DeltaBadge change={change} />
         <span className="truncate text-xs text-muted-foreground">{comparisonLabel}</span>
       </div>
-      {footer}
+      <div className="mt-auto">{footer}</div>
     </Card>
   )
 }
 
 export function KpiTileSkeleton() {
   return (
-    <Card size="sm" className="gap-3 px-4">
+    <Card size="sm" className="min-w-0 rounded-lg px-3 ring-border data-[size=sm]:gap-2">
       <Skeleton className="h-3 w-24" />
       <Skeleton className="h-7 w-16" />
       <Skeleton className="h-4 w-28" />

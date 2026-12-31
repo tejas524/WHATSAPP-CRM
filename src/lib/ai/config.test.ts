@@ -50,4 +50,25 @@ describe('loadAiConfig requireActive', () => {
       await loadAiConfig(dbReturning(null), 'acct', { requireActive: false }),
     ).toBeNull()
   })
+
+  it('uses Gemini for the enabled account and keeps other tenants on their configured provider', async () => {
+    vi.stubEnv('AI_VOICE_ACCOUNT_ID', 'gemini-account')
+    vi.stubEnv('GEMINI_API_KEY', 'gemini-key')
+    try {
+      const db = dbReturning({ ...ROW, is_active: true, auto_reply_enabled: true, embeddings_api_key: 'search-key' })
+      await expect(loadAiConfig(db, 'gemini-account')).resolves.toMatchObject({
+        provider: 'openai_compatible',
+        model: 'gemini-3.5-flash-lite',
+        baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai/',
+        apiKey: 'gemini-key',
+        embeddingsApiKey: 'plain:search-key',
+        autoReplyEnabled: true,
+      })
+      await expect(loadAiConfig(db, 'other-account')).resolves.toMatchObject({
+        provider: 'openai', apiKey: 'plain:enc-key',
+      })
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
 })

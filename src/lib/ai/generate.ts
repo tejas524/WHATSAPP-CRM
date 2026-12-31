@@ -4,6 +4,7 @@ import {
   type AiUsage,
   type ChatMessage,
   type GenerateResult,
+  type ProviderResult,
 } from './types'
 import { HANDOFF_SENTINEL, aiRequestTimeoutMs } from './defaults'
 import { generateOpenAi } from './providers/openai'
@@ -23,7 +24,16 @@ export interface GenerateArgs {
  * Dispatches to the right adapter, then parses the handoff sentinel out
  * of the raw text. Throws `AiError` on any provider/network failure.
  */
-export async function generateReply(args: GenerateArgs): Promise<GenerateResult> {
+export async function generateReply(
+  args: GenerateArgs
+): Promise<GenerateResult> {
+  const { text, usage } = await generateProviderText(args)
+  return parseGeneration(text, usage)
+}
+
+export async function generateProviderText(
+  args: GenerateArgs
+): Promise<ProviderResult> {
   const { config, systemPrompt, messages } = args
   const timeoutMs = aiRequestTimeoutMs()
   const providerArgs = {
@@ -35,25 +45,19 @@ export async function generateReply(args: GenerateArgs): Promise<GenerateResult>
     baseUrl: config.baseUrl,
   }
 
-  let result: { text: string; usage: AiUsage | null }
   switch (config.provider) {
     case 'openai':
-      result = await generateOpenAi(providerArgs)
-      break
+      return generateOpenAi(providerArgs)
     case 'openai_compatible':
-      result = await generateOpenAiCompatible(providerArgs)
-      break
+      return generateOpenAiCompatible(providerArgs)
     case 'anthropic':
-      result = await generateAnthropic(providerArgs)
-      break
+      return generateAnthropic(providerArgs)
     default:
       throw new AiError(`Unsupported AI provider: ${config.provider}`, {
         code: 'unsupported_provider',
         status: 400,
       })
   }
-
-  return parseGeneration(result.text, result.usage)
 }
 
 /**
@@ -65,7 +69,7 @@ export async function generateReply(args: GenerateArgs): Promise<GenerateResult>
  */
 export function parseGeneration(
   raw: string,
-  usage: AiUsage | null = null,
+  usage: AiUsage | null = null
 ): GenerateResult {
   const handoff = raw.includes(HANDOFF_SENTINEL)
   const text = raw.split(HANDOFF_SENTINEL).join('').trim()

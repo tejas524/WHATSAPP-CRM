@@ -30,6 +30,8 @@ import {
 } from "lucide-react";
 import { format, isToday, isYesterday, differenceInHours } from "date-fns";
 import { useLocale, useTranslations } from "next-intl";
+import { SalesSummary } from "./sales-summary";
+import { CoachPlaybook } from "./coach-playbook";
 import { Badge } from "@/components/ui/badge";
 import {
   DropdownMenu,
@@ -51,6 +53,7 @@ import {
 import { deleteAccountMedia } from "@/lib/storage/upload-media";
 import { TemplatePicker } from "./template-picker";
 import { AiThreadBanner } from "./ai-thread-banner";
+import { ClearAiMemoryButton } from "./clear-ai-memory-button";
 import { buildReplyPreview } from "./reply-quote";
 import {
   renderTemplateBody,
@@ -84,6 +87,7 @@ interface ReplyDraft {
 }
 
 interface MessageThreadProps {
+  coachRefresh?: number;
   conversation: Conversation | null;
   contact: Contact | null;
   messages: Message[];
@@ -173,6 +177,7 @@ const DOODLE_BG_CLASSES =
   "bg-background bg-[url('/inbox-doodle.svg')] bg-repeat";
 
 export function MessageThread({
+  coachRefresh,
   conversation,
   contact,
   messages,
@@ -193,7 +198,7 @@ export function MessageThread({
   const tTimer = useTranslations("Inbox.sessionTimer");
   const tQuote = useTranslations("Inbox.replyQuote");
 
-  const { user } = useAuth();
+  const { user, accountId } = useAuth();
   const { getPresence, getRow, now } = usePresence();
   const [loading, setLoading] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -1099,6 +1104,8 @@ export function MessageThread({
             </button>
           )}
 
+          <ClearAiMemoryButton key={conversation.id} conversationId={conversation.id} />
+
           {/* Status dropdown */}
           <DropdownMenu>
             <DropdownMenuTrigger className={cn(
@@ -1295,8 +1302,15 @@ export function MessageThread({
         }}
       />
 
+      {conversation.sales_snapshot && <SalesSummary snapshot={conversation.sales_snapshot} />}
+      {coachRefresh !== undefined && accountId && (
+        <CoachPlaybook key={`${accountId}:${conversation.id}`} accountId={accountId}
+          conversationId={conversation.id} refreshToken={coachRefresh} />
+      )}
+
       {/* Composer */}
       <MessageComposer
+        key={conversation.id}
         conversationId={conversation.id}
         sessionExpired={sessionInfo.expired}
         onSend={handleSend}

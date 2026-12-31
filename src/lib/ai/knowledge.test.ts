@@ -12,7 +12,7 @@ import { retrieveKnowledge, ingestDocument } from './knowledge'
 interface FakeState {
   semantic: { id: string; content: string }[]
   fts: { id: string; content: string }[]
-  chunkCount: number
+  hasChunks: boolean
   rpcCalls: string[]
   inserted: Record<string, unknown>[] | null
   deletedIds: string[] | null
@@ -25,7 +25,7 @@ function makeDb() {
   const state: FakeState = {
     semantic: [],
     fts: [],
-    chunkCount: 5, // account has a non-empty KB by default
+    hasChunks: true,
     rpcCalls: [],
     inserted: null,
     deletedIds: null,
@@ -43,14 +43,20 @@ function makeDb() {
       return Promise.resolve({ data: null, error: null })
     },
     from: () => ({
-      // retrieveKnowledge's empty-KB count guard.
       select: () => ({
         eq: () => {
           state.events.push('list')
-          return Promise.resolve({
-            count: state.chunkCount,
+          return Object.assign(Promise.resolve({
             data: state.existingChunkIds.map((id) => ({ id })),
             error: null,
+          }), {
+            limit: (max: number) => {
+              expect(max).toBe(1)
+              return Promise.resolve({
+                data: state.hasChunks ? [{ id: 'existing' }] : [],
+                error: null,
+              })
+            },
           })
         },
       }),
@@ -88,7 +94,7 @@ describe('retrieveKnowledge', () => {
 
   it('short-circuits (no embed, no RPC) when the KB is empty', async () => {
     const { db, state } = makeDb()
-    state.chunkCount = 0
+    state.hasChunks = false
     const out = await retrieveKnowledge(db, 'acct', { embeddingsApiKey: 'sk-x' }, 'q')
     expect(out).toEqual([])
     expect(h.embedTexts).not.toHaveBeenCalled()

@@ -34,9 +34,9 @@ export function ModeToggle({ className }: { className?: string }) {
       )}
     >
       {mode === "dark" ? (
-        <Moon className="h-5 w-5" />
+        <Moon key="dark" data-dashboard-enter className="h-5 w-5" aria-hidden />
       ) : (
-        <Sun className="h-5 w-5" />
+        <Sun key="light" data-dashboard-enter className="h-5 w-5" aria-hidden />
       )}
     </button>
   );

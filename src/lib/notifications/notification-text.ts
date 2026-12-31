@@ -7,6 +7,12 @@ export function notificationText(
   names: { actor?: string | null; contact?: string | null },
   t: Translate
 ): { title: string; body: string | undefined } {
+  if (notification.type === 'callback_due' || notification.type === 'callback_overdue') {
+    return {
+      title: t(notification.type === 'callback_due' ? 'callbackDueTitle' : 'callbackOverdueTitle'),
+      body: notification.body,
+    };
+  }
   if (notification.type !== 'conversation_assigned') {
     return { title: notification.title, body: notification.body };
   }

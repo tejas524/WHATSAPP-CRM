@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 
 vi.mock("@/lib/webhooks/pinned-fetch", () => ({
   pinnedFetch: (url: string, init: RequestInit) => globalThis.fetch(url, init),
@@ -25,6 +25,8 @@ const h = vi.hoisted(() => ({
     pendingUpdateError: null as { message: string } | null,
     pendingInsertError: null as { message: string } | null,
     pendingInsertErrorsOnce: [] as { message: string; code?: string }[],
+    metaConfig: null as { phone_number_id: string; access_token: string } | null,
+    messages: [] as unknown[],
   },
 }));
 
@@ -92,6 +94,13 @@ vi.mock("./admin-client", () => {
     }
     if (table === "conversations") {
       return { data: state.ownedConversation, error: null };
+    }
+    if (table === "whatsapp_config") {
+      return { data: state.metaConfig, error: null };
+    }
+    if (table === "messages" && type === "insert") {
+      state.messages.push(ops.payload);
+      return { data: null, error: null };
     }
     if (table === "custom_fields") {
       // account-scoped ownership lookup for a custom field definition
@@ -189,6 +198,8 @@ import {
   triggerMatches,
 } from "./engine";
 import { engineSendInteractive, engineSendText } from "./meta-send";
+import { GET as runCron } from "@/app/api/automations/cron/route";
+import { encrypt } from "@/lib/whatsapp/encryption";
 import type { Automation, KeywordMatchTriggerConfig } from "@/types";
 
 const ACCOUNT = "acct-1";
@@ -208,7 +219,14 @@ beforeEach(() => {
   h.state.pendingUpdateError = null;
   h.state.pendingInsertError = null;
   h.state.pendingInsertErrorsOnce = [];
+  h.state.metaConfig = null;
+  h.state.messages = [];
   vi.clearAllMocks();
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
 });
 
 describe("runAutomationsForTrigger — tenant isolation", () => {
@@ -1066,6 +1084,43 @@ describe("wait_for_reply", () => {
         step("afterWait", "send_message", 1, say("after wait"), { id: "hii", branch: "yes" }),
       ];
     }
+
+    it("drains a due wait through the authenticated cron and Meta sender once", async () => {
+      h.state.steps = [step("wait", "wait", 0, wait), step("after", "send_message", 1, say("follow up"))];
+      h.state.owned = Object.assign({ id: "c1" }, { phone: "15551234567", wa_user_id: null });
+      h.state.metaConfig = { phone_number_id: "12345", access_token: encrypt("test-meta-token") };
+      await trigger("Hii");
+      expect(h.state.pending[0].status).toBe("pending");
+      vi.stubEnv("AUTOMATION_CRON_SECRET", "local-test-automation-cron");
+      const request = (secret?: string) =>
+        new Request("http://localhost/api/automations/cron", {
+          headers: secret ? { "x-cron-secret": secret } : {},
+        });
+      const secret = "local-test-automation-cron";
+      expect((await runCron(request())).status).toBe(401);
+      expect(await (await runCron(request(secret))).json()).toMatchObject({ processed: 0 });
+
+      h.state.pending[0].run_at = new Date(Date.now() - 60_000).toISOString();
+      const fetch = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(async () =>
+        Response.json({ messages: [{ id: "wamid.cron-local" }] }));
+      vi.stubGlobal("fetch", fetch);
+      const sender = await vi.importActual<typeof import("./meta-send")>("./meta-send");
+      vi.mocked(engineSendText).mockImplementationOnce(sender.engineSendText);
+      const responses = await Promise.all([runCron(request(secret)), runCron(request(secret))]);
+      const counts = await Promise.all(responses.map(async (response) => (await response.json()).processed));
+      expect(counts.sort()).toEqual([0, 1]);
+      expect(h.state.pending[0].status).toBe("done");
+      expect(fetch).toHaveBeenCalledTimes(1);
+      const [url, init] = fetch.mock.calls[0];
+      expect(url).toMatch(/^https:\/\/graph\.facebook\.com\/.+\/12345\/messages$/);
+      expect(JSON.parse(String(init?.body))).toMatchObject({
+        messaging_product: "whatsapp",
+        to: "15551234567",
+        text: { body: "follow up" },
+      });
+      expect(h.state.messages).toEqual([expect.objectContaining({ message_id: "wamid.cron-local", status: "sent" })]);
+      expect(await (await runCron(request(secret))).json()).toMatchObject({ processed: 0 });
+    });
 
     it("records which step parked the run", async () => {
       h.state.steps = waitInBranch();

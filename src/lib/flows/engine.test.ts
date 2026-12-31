@@ -15,6 +15,7 @@ const h = vi.hoisted(() => ({
     activeRuns: [] as Record<string, unknown>[],
     flows: [] as unknown[],
     nodes: [] as unknown[],
+    prompt: null as unknown,
     /** flow_run_events INSERTs (what logEvent wrote). */
     events: [] as Record<string, unknown>[],
     /** Every UPDATE, by table. */
@@ -37,6 +38,7 @@ vi.mock("./admin-client", () => {
     if (table === "flow_runs") return h.state.activeRuns;
     if (table === "flows") return h.state.flows;
     if (table === "flow_nodes") return h.state.nodes;
+    if (table === "messages" && h.state.prompt) return [h.state.prompt];
     return [];
   }
 
@@ -588,6 +590,35 @@ describe("send_buttons / send_list interpolate {{vars.*}} (#553)", () => {
       id: "yes",
       title: "Yes, Alice",
     });
+  });
+
+  it("uses the delivered WATI menu's order when a customer replies with a number", async () => {
+    vi.stubEnv("WATI_ACCOUNT_ID", "acct-1");
+    h.state.activeRuns = [
+      { ...RUN, current_node_key: "choose", last_prompt_message_id: "prompt-1" },
+    ];
+    h.state.prompt = {
+      interactive_payload: {
+        kind: "buttons",
+        buttons: [{ id: "no_{{vars.name}}", title: "No thanks" }],
+      },
+    };
+    h.state.nodes = nodesEndingIn("choose").map((node) => node === BUTTONS_NODE
+      ? { ...BUTTONS_NODE, config: { ...BUTTONS_NODE.config, buttons: [
+          { ...BUTTONS_NODE.config.buttons[0], next_node_key: "ask_name" },
+          BUTTONS_NODE.config.buttons[1],
+        ] } }
+      : node);
+    try {
+      expect(await dispatch(text("1"))).toMatchObject({ consumed: true, outcome: "completed" });
+      expect(h.state.updates).toContainEqual({
+        table: "flow_runs",
+        row: expect.objectContaining({ current_node_key: "done", last_prompt_message_id: null }),
+      });
+    } finally {
+      h.state.prompt = null;
+      vi.unstubAllEnvs();
+    }
   });
 
   it("a send failure (e.g. an interpolated title over Meta's limit) is logged and fails the run", async () => {

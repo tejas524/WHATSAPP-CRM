@@ -35,12 +35,19 @@ import { useLocale, useTranslations } from "next-intl";
 import { getDateLocale } from "@/i18n/date-locale";
 import { contactHandle } from "@/lib/whatsapp/wa-identity";
 import { addContactTag, deleteContactTag } from "@/lib/contacts/tag-api";
+import { QualificationFacts } from "./sales-summary";
+import { SalesCalls } from "./sales-calls";
+import { SalesAppointments } from "./sales-appointments";
+import type { SalesSnapshot } from "@/lib/sales/save-turn";
 
 interface ContactSidebarProps {
   contact: Contact | null;
+  qualificationFacts?: SalesSnapshot["facts"];
+  conversationId?: string;
+  assignedAgentId?: string;
 }
 
-export function ContactSidebar({ contact }: ContactSidebarProps) {
+export function ContactSidebar({ contact, qualificationFacts, conversationId, assignedAgentId }: ContactSidebarProps) {
   const tSidebar = useTranslations("Inbox.sidebar");
   const dateLocale = getDateLocale(useLocale());
   const tThread = useTranslations("Inbox.messageThread");
@@ -310,6 +317,15 @@ export function ContactSidebar({ contact }: ContactSidebarProps) {
 
           {/* Divider */}
           <div className="my-4 border-t border-border" />
+
+          {qualificationFacts && <QualificationFacts facts={qualificationFacts} />}
+          {conversationId && accountId && (
+            <SalesCalls key={`${accountId}:${conversationId}`} conversationId={conversationId}
+              assignedAgentId={assignedAgentId} onCallRecorded={() => void fetchContactData()} />
+          )}
+          {conversationId && accountId && (
+            <SalesAppointments key={`${accountId}:${conversationId}`} accountId={accountId} conversationId={conversationId} />
+          )}
 
           {/* Active Deals */}
           <div>

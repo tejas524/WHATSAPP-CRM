@@ -198,13 +198,14 @@ export interface Conversation {
   ai_autoreply_disabled?: boolean;
   ai_reply_count?: number;
   ai_handoff_summary?: string | null;
+  sales_snapshot?: import('@/lib/sales/save-turn').SalesSnapshot | null;
 }
 
 // ============================================================
 // Notifications (migration 027)
 // ============================================================
 
-export type NotificationType = 'conversation_assigned';
+export type NotificationType = 'conversation_assigned' | 'sales_high_intent' | 'callback_due' | 'callback_overdue';
 
 export interface Notification {
   id: string;

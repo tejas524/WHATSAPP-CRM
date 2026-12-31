@@ -86,6 +86,18 @@ beforeEach(() => {
 })
 
 describe('POST /api/ai/config stored key reuse', () => {
+  it.each([21, '500', 2_147_483_647])('saves an auto-reply limit of %s without clamping it', async (limit) => {
+    const res = await post({ provider: 'openai_compatible', model: 'm', auto_reply_max_per_conversation: limit })
+    expect(res.status).toBe(200)
+    expect(h.updates[0]).toMatchObject({ auto_reply_max_per_conversation: Number(limit) })
+  })
+
+  it.each(['', 0, 1.5, 2_147_483_648])('rejects an invalid auto-reply limit of %s', async (limit) => {
+    const res = await post({ provider: 'openai_compatible', model: 'm', auto_reply_max_per_conversation: limit })
+    expect(res.status).toBe(400)
+    expect(h.updates).toHaveLength(0)
+  })
+
   it('keeps the stored key when only non-credential fields change', async () => {
     const res = await post({
       provider: 'openai_compatible',

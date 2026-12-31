@@ -1,5 +1,6 @@
 import type { ChatMessage } from './types'
 import { getT, type Translate } from '@/lib/i18n/translate'
+import type { SalesSnapshot } from '@/lib/sales/save-turn'
 
 /** Longest the quoted customer message runs before we ellipsize it —
  *  keeps the internal note to a glanceable one-liner. */
@@ -21,6 +22,7 @@ const MAX_QUOTE_LEN = 160
 export function buildHandoffSummary(args: {
   messages: ChatMessage[]
   replyCount: number
+  sales?: SalesSnapshot | null
 }, t: Translate = getT('Handoff')): string {
   const { messages, replyCount } = args
 
@@ -30,10 +32,23 @@ export function buildHandoffSummary(args: {
 
   const base = t('summary', { count: replyCount })
 
-  if (!lastCustomer) return base
+  const note = lastCustomer
+    ? base + t('lastMessage', { message: truncate(lastCustomer.content.trim(), MAX_QUOTE_LEN) })
+    : base
+  if (!args.sales) return note
 
-  const quote = truncate(lastCustomer.content.trim(), MAX_QUOTE_LEN)
-  return base + t('lastMessage', { message: quote })
+  const salesT = getT('Inbox.salesSummary')
+  const { facts, summary, score } = args.sales
+  const requirements = Object.values(facts).slice(0, 3)
+    .map(({ label, value }) => `${label} — ${truncate(value, 120)}`).join(' · ')
+  return [
+    note,
+    salesT('score', { score }),
+    requirements && `${salesT('requirements')} — ${requirements}`,
+    summary.intent && summary.intent !== 'unknown' && salesT('intent', { intent: salesT(summary.intent) }),
+    summary.objections?.length && salesT('objections', { objections: truncate(summary.objections.join(' · '), 160) }),
+    summary.nextAction && salesT('nextAction', { action: truncate(summary.nextAction, 160) }),
+  ].filter(Boolean).join('\n')
 }
 
 function truncate(text: string, max: number): string {

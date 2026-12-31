@@ -243,3 +243,76 @@ html[data-theme="rose"] {
     @apply font-sans;
   }
 }
+
+/* Dashboard controls share a short easing curve without animating layout. */
+[data-dashboard-motion] {
+  --dashboard-motion-ease: cubic-bezier(0.2, 0.75, 0.25, 1);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-dashboard-motion] :is(button, select, a, [role="switch"], [role="checkbox"], [role="tab"]) {
+    transition-property: background-color, border-color, color, box-shadow, opacity, translate, scale;
+    transition-duration: 150ms;
+    transition-timing-function: var(--dashboard-motion-ease);
+  }
+
+  [data-dashboard-motion] :is(button, [role="tab"]):active:not(:disabled):not([aria-disabled="true"]) {
+    scale: 0.98;
+  }
+
+  [data-dashboard-motion] [data-slot="switch-thumb"] {
+    transition-duration: 180ms;
+    transition-timing-function: var(--dashboard-motion-ease);
+  }
+
+  [data-dashboard-motion] [data-slot="card"] {
+    transition: box-shadow 150ms var(--dashboard-motion-ease);
+  }
+
+  body:has([data-dashboard-motion]) :is(
+    [data-slot="dropdown-menu-item"],
+    [data-slot="dropdown-menu-checkbox-item"],
+    [data-slot="dropdown-menu-radio-item"],
+    [data-slot="select-item"]
+  ) {
+    transition: background-color 120ms ease-out, color 120ms ease-out;
+  }
+
+  [data-dashboard-motion] :is([data-dashboard-enter], [data-slot="tabs-content"]:not([hidden])) {
+    animation: dashboard-enter 180ms var(--dashboard-motion-ease) both;
+  }
+
+  body:has([data-dashboard-motion]) :is(
+    [data-slot="dropdown-menu-content"],
+    [data-slot="dropdown-menu-sub-content"],
+    [data-slot="select-content"],
+    [data-slot="dialog-content"],
+    [data-slot="dialog-overlay"]
+  ) {
+    animation-duration: 160ms;
+    animation-timing-function: cubic-bezier(0.2, 0.75, 0.25, 1);
+  }
+}
+
+[data-dashboard-motion] [data-slot="card"]:has(:focus-visible) {
+  --tw-ring-color: color-mix(in oklab, var(--ring) 45%, var(--border));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-dashboard-motion] :is(button, select, a, aside, [role="switch"], [role="checkbox"], [role="tab"], [data-slot="switch-thumb"]),
+  body:has([data-dashboard-motion]) :is(
+    [data-slot="dropdown-menu-content"],
+    [data-slot="dropdown-menu-sub-content"],
+    [data-slot="select-content"],
+    [data-slot="dialog-content"],
+    [data-slot="dialog-overlay"]
+  ) {
+    animation-duration: 0s;
+    transition-duration: 0s;
+  }
+}
+
+@keyframes dashboard-enter {
+  from { opacity: 0; translate: 0 3px; }
+  to { opacity: 1; translate: 0 0; }
+}

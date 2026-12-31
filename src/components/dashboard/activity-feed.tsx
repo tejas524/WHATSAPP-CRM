@@ -19,6 +19,7 @@ import { Skeleton } from './skeleton'
 interface ActivityFeedProps {
   items: ActivityItem[] | null
   loading: boolean
+  now?: number
 }
 
 const PAGE_SIZES = [5, 10, 20, 50] as const
@@ -34,7 +35,7 @@ const KIND_ICON: Record<ActivityKind, ComponentType<{ className?: string }>> = {
 
 import { useTranslations } from 'next-intl'
 
-export function ActivityFeed({ items, loading }: ActivityFeedProps) {
+export function ActivityFeed({ items, loading, now }: ActivityFeedProps) {
   const t = useTranslations('Dashboard.activityFeed')
   // Start at 5 — a quick scan of the most recent events without
   // dominating vertical real estate. User expands explicitly via the
@@ -94,7 +95,7 @@ export function ActivityFeed({ items, loading }: ActivityFeedProps) {
                     {it.text}
                   </span>
                   <span className="flex-shrink-0 text-xs text-muted-foreground tabular-nums">
-                    {relativeTime(it.at, t)}
+                    {relativeTime(it.at, t, now)}
                   </span>
                 </div>
               )
@@ -145,10 +146,10 @@ export function ActivityFeed({ items, loading }: ActivityFeedProps) {
   )
 }
 
-function relativeTime(iso: string, t: ReturnType<typeof useTranslations>): string {
+function relativeTime(iso: string, t: ReturnType<typeof useTranslations>, now = Date.now()): string {
   const then = new Date(iso).getTime()
   if (Number.isNaN(then)) return ''
-  const diffSec = Math.round((Date.now() - then) / 1000)
+  const diffSec = Math.round((now - then) / 1000)
   if (diffSec < 60) return t('timeS', { sec: Math.max(1, diffSec) })
   if (diffSec < 3600) return t('timeM', { min: Math.floor(diffSec / 60) })
   if (diffSec < 86400) return t('timeH', { hr: Math.floor(diffSec / 3600) })

@@ -25,8 +25,10 @@ import {
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { GatedButton } from "@/components/ui/gated-button";
 import { useCan } from "@/hooks/use-can";
+import { prioritizeSalesInbox, salesPriorityReason } from "@/lib/inbox/sales-priority";
 
 interface ConversationListProps {
+  coachActions?: ReadonlyMap<string, string>;
   activeConversationId: string | null;
   onSelect: (conversation: Conversation) => void;
   conversations: Conversation[];
@@ -50,6 +52,7 @@ const STATUS_COLORS: Record<ConversationStatus, string> = {
 
 
 export function ConversationList({
+  coachActions,
   activeConversationId,
   onSelect,
   conversations,
@@ -59,6 +62,7 @@ export function ConversationList({
   onNewConversation,
 }: ConversationListProps) {
   const t = useTranslations("Inbox.conversationList");
+  const tCoach = useTranslations("Inbox.coach");
   const tGate = useTranslations("GatedButton");
   const canSend = useCan("send-messages");
   
@@ -75,6 +79,7 @@ export function ConversationList({
 
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<InboxFilter>(initialFilter);
+  const [sortByPriority, setSortByPriority] = useState(false);
   const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
@@ -197,8 +202,8 @@ export function ConversationList({
       });
     }
 
-    return result;
-  }, [conversations, filter, now, search, selectedTagIds, selectedCompany]);
+    return coachActions && sortByPriority ? prioritizeSalesInbox(result, coachActions, now) : result;
+  }, [conversations, filter, now, search, selectedTagIds, selectedCompany, coachActions, sortByPriority]);
 
   const toggleTag = useCallback((id: string) => {
     setSelectedTagIds((prev) =>
@@ -378,6 +383,14 @@ export function ConversationList({
           )}
         </div>
 
+        {coachActions && (
+          <button type="button" aria-pressed={sortByPriority}
+            className={cn("rounded-md px-2 py-1 text-xs hover:bg-muted", sortByPriority && "bg-muted font-medium")}
+            onClick={() => setSortByPriority((active) => !active)}>
+            {tCoach("priority")}
+          </button>
+        )}
+
         {hasContactFilters && (
           <div className="flex flex-wrap items-center gap-1">
             {selectedTagIds.map((id) => {
@@ -433,15 +446,17 @@ export function ConversationList({
           </div>
         ) : (
           <div className="flex flex-col">
-            {filtered.map((conv) => (
-              <ConversationItem
+            {filtered.map((conv) => {
+              const reason = sortByPriority && coachActions && salesPriorityReason(conv, coachActions.get(conv.id), now);
+              return <ConversationItem
                 key={conv.id}
                 conversation={conv}
                 isActive={conv.id === activeConversationId}
                 onSelect={handleSelect}
                 t={t}
-              />
-            ))}
+                priorityReason={reason ? tCoach(reason) : undefined}
+              />;
+            })}
           </div>
         )}
       </ScrollArea>
@@ -454,6 +469,7 @@ interface ConversationItemProps {
   isActive: boolean;
   onSelect: (conversation: Conversation) => void;
   t: ReturnType<typeof useTranslations>;
+  priorityReason?: string;
 }
 
 function ConversationItem({
@@ -461,6 +477,7 @@ function ConversationItem({
   isActive,
   onSelect,
   t,
+  priorityReason,
 }: ConversationItemProps) {
   const dateLocale = getDateLocale(useLocale());
   const contact = conversation.contact;
@@ -526,6 +543,7 @@ function ConversationItem({
             />
           </div>
         </div>
+        {priorityReason && <p className="mt-1 truncate text-xs font-medium text-muted-foreground">{priorityReason}</p>}
       </div>
     </button>
   );

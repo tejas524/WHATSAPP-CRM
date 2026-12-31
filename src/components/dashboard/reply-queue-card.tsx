@@ -1,7 +1,7 @@
 'use client'
 
 import Link from 'next/link'
-import { CheckCircle2 } from 'lucide-react'
+import { ArrowRight, CheckCircle2 } from 'lucide-react'
 import { useTranslations } from 'next-intl'
 
 import { buttonVariants } from '@/components/ui/button'
@@ -9,7 +9,6 @@ import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
 import {
   Card,
-  CardAction,
   CardContent,
   CardDescription,
   CardHeader,
@@ -40,15 +39,10 @@ export function ReplyQueueCard({ data, now }: { data: DashboardOverview | null; 
   const names = new Map((data?.replies.team ?? []).map((m) => [m.userId, m.name]))
 
   return (
-    <Card className="h-full">
-      <CardHeader>
+    <Card className="h-full min-w-0 ring-border">
+      <CardHeader className="border-b border-border">
         <CardTitle>{t('title')}</CardTitle>
         <CardDescription>{t('description')}</CardDescription>
-        <CardAction>
-          <Link href="/inbox?filter=waiting" className={buttonVariants({ variant: 'ghost', size: 'sm' })}>
-            {t('openInbox')}
-          </Link>
-        </CardAction>
       </CardHeader>
       <CardContent className="flex flex-1 flex-col px-2">
         {!data ? (
@@ -60,7 +54,7 @@ export function ReplyQueueCard({ data, now }: { data: DashboardOverview | null; 
         ) : data.attention.queue.length === 0 ? (
           <EmptyState icon={CheckCircle2} title={t('empty')} hint={t('emptyHint')} className="mx-2 flex-1" />
         ) : (
-          <ul className="space-y-0.5">
+          <ul className="divide-y divide-border">
             {data.attention.queue.map((q) => {
               const waited = minutesBetween(q.waitingSince, now)
               const windowLeft = (new Date(q.windowClosesAt).getTime() - now) / 60_000
@@ -109,6 +103,15 @@ export function ReplyQueueCard({ data, now }: { data: DashboardOverview | null; 
           </ul>
         )}
       </CardContent>
+      <div className="mx-4 border-t border-border pt-2">
+        <Link
+          href="/inbox?filter=waiting"
+          className={buttonVariants({ variant: 'ghost', size: 'sm', className: 'w-full text-xs' })}
+        >
+          {t('openInbox')}
+          <ArrowRight className="size-3.5" aria-hidden />
+        </Link>
+      </div>
     </Card>
   )
 }

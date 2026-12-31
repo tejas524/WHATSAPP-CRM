@@ -30,8 +30,8 @@ const NEW_ITEMS = [
   { key: 'newAutomation', href: '/automations/new', icon: Zap },
 ] as const
 
-function partOfDay(date: Date): 'morning' | 'afternoon' | 'evening' {
-  const h = date.getHours()
+function partOfDay(date: Date, utc: boolean): 'morning' | 'afternoon' | 'evening' {
+  const h = utc ? date.getUTCHours() : date.getHours()
   if (h < 12) return 'morning'
   if (h < 18) return 'afternoon'
   return 'evening'
@@ -43,17 +43,20 @@ export function OverviewHeader({
   name,
   range,
   onRangeChange,
+  demo = false,
 }: {
   data: DashboardOverview | null
   now: number
   name: string | null
   range: OverviewRange
   onRangeChange: (range: OverviewRange) => void
+  demo?: boolean
 }) {
   const t = useTranslations('Dashboard.overview.header')
   const router = useRouter()
   const formatDuration = useFormatDuration()
   const firstName = name?.trim().split(/\s+/)[0] || null
+  const greetingPeriod = partOfDay(new Date(now), demo)
 
   let context: string | null = null
   if (data) {
@@ -68,26 +71,26 @@ export function OverviewHeader({
   }
 
   return (
-    <div className="flex flex-wrap items-end justify-between gap-4">
+    <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-border bg-card px-4 py-3 sm:px-5">
       <div className="min-w-0">
         {data ? (
           <>
             <h2 className="text-xl font-semibold tracking-tight text-foreground">
               {firstName
-                ? t(`greeting.${partOfDay(new Date(now))}`, { name: firstName })
-                : t(`greetingNoName.${partOfDay(new Date(now))}`)}
+                ? t(`greeting.${greetingPeriod}`, { name: firstName })
+                : t(`greetingNoName.${greetingPeriod}`)}
             </h2>
             <p className="mt-1 text-sm text-muted-foreground">{context}</p>
           </>
         ) : (
           <>
             <Skeleton className="h-6 w-56" />
-            <Skeleton className="mt-2 h-4 w-80" />
+            <Skeleton className="mt-2 h-4 w-56 sm:w-72" />
           </>
         )}
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        <WhatsAppHealthChip />
+        {!demo && <WhatsAppHealthChip />}
         <Tabs value={String(range)} onValueChange={(v) => onRangeChange(Number(v) as OverviewRange)}>
           <TabsList aria-label={t('rangeLabel')}>
             {OVERVIEW_RANGES.map((r) => (
@@ -97,7 +100,7 @@ export function OverviewHeader({
             ))}
           </TabsList>
         </Tabs>
-        <DropdownMenu>
+        {!demo && <DropdownMenu>
           <DropdownMenuTrigger className={buttonVariants({ size: 'sm' })}>
             <Plus aria-hidden />
             {t('new')}
@@ -111,7 +114,7 @@ export function OverviewHeader({
               </DropdownMenuItem>
             ))}
           </DropdownMenuContent>
-        </DropdownMenu>
+        </DropdownMenu>}
       </div>
     </div>
   )

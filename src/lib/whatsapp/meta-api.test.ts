@@ -3,7 +3,25 @@ import {
   INTERACTIVE_LIMITS,
   sendInteractiveButtons,
   sendInteractiveList,
+  sendMediaMessage,
 } from "./meta-api";
+
+describe("sendMediaMessage — voice notes", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("sends the native voice flag without forwarding the inbox transcript as a caption", async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ messages: [{ id: "voice-id" }] }));
+    vi.stubGlobal("fetch", fetchMock);
+    await sendMediaMessage({
+      phoneNumberId: "test-phone", accessToken: "test-token", to: "1234567890",
+      accountId: "account-id", kind: "audio", link: "https://example.com/voice.ogg",
+      voice: true, caption: "Spoken reply",
+    });
+
+    const body = JSON.parse(fetchMock.mock.calls[0][1]?.body as string);
+    expect(body.audio).toEqual({ link: "https://example.com/voice.ogg", voice: true });
+  });
+});
 
 // All assertions in this file run BEFORE the network call. We stub fetch
 // to a never-resolving mock so a test that accidentally falls through to
