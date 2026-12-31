@@ -20,4 +20,4 @@ Run `npm run typecheck` and `npm test` to verify local changes. See the [REST AP
 
 ## Credits
 
-Tejas Patil developed the custom dashboard, messaging integrations, and AI-assisted sales workflows. See [Third-party notices](THIRD_PARTY_NOTICES) for the copyright and license terms of the upstream code by Arnas Donauskas and contributors.
+Tejas Patil developed the custom dashboard, messaging integrations, and AI-assisted sales workflows. See [Third-party notices](THIRD_PARTY_NOTICES) for the copyright and license terms of the upstream code.

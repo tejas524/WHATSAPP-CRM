@@ -3,7 +3,6 @@
   "version": "0.8.0",
   "private": true,
   "description": "Self-hostable WhatsApp CRM built on Next.js and Supabase — shared inbox, contacts, sales pipelines, broadcasts, and no-code automations.",
-  "author": "Arnas Donauskas",
   "homepage": "https://github.com/tejas524/WHATSAPP-CRM",
   "repository": {
     "type": "git",
